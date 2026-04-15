@@ -1,79 +1,105 @@
 /**
- * 本文件实操：待办事项（Todo）列表。
+ * 本文件实操：GitHub 用户卡片。
  *
  * 核心知识点：
- * 1) useState：管理「输入框的值」和「待办列表数组」两个状态。
- * 2) map：把数组里的每条数据映射成一段 JSX（列表渲染）。
- * 3) 条件渲染：列表为空时显示提示文字。
- * 4) 事件处理：点击添加、点击删除、输入框受控。
- * 5) key：React 用 key 追踪列表项，提高更新效率；这里用 Date.now() 生成简陋但唯一的 id。
+ * 1) useState：管理输入框值、用户数据、加载状态、错误状态。
+ * 2) fetch()：浏览器原生 API，用来发 HTTP 请求拿远程数据。
+ * 3) async / await：让异步代码（网络请求）写起来像同步的，更易读。
+ * 4) 条件渲染：根据「加载中 / 出错 / 有数据 / 无数据」显示不同内容。
  */
 
 import { useState } from 'react'
 
 function App() {
-  /**
-   * inputValue：输入框里当前的文字（受控组件）。
-   * 「受控」指：输入框的 value 由 React 的 state 决定，用户每敲一个字都通过 onChange → setInputValue 更新。
-   */
-  const [inputValue, setInputValue] = useState('')
+  // 输入框当前的文字
+  const [username, setUsername] = useState('')
 
   /**
-   * todos：待办事项数组，每一项是 { id, text }。
-   * - id：唯一标识，用于 React 的 key 和删除时定位。
-   * - text：待办内容文字。
+   * user：从 GitHub API 拿回来的用户信息对象，初始为 null（还没查过）。
+   * 拿到后大致长这样：{ avatar_url, name, login, bio, followers, ... }
    */
-  const [todos, setTodos] = useState([])
+  const [user, setUser] = useState(null)
+
+  // loading：是否正在请求中。为 true 时页面显示「加载中...」。
+  const [loading, setLoading] = useState(false)
 
   /**
-   * handleAdd：点击「添加」按钮时执行。
-   * 1) 先检查输入是否为空（trim() 去掉首尾空格后看长度）。
-   * 2) 用展开运算符 ...todos 把旧数组里的项「展开」，再加一个新对象，组成新数组。
-   *    为什么不 push？因为 React 要求「不要直接修改 state」，必须给一个全新的数组。
-   * 3) 添加完后清空输入框。
+   * error：错误提示文字，默认空字符串表示没出错。
+   * 404 时设为「用户不存在」；其他异常设为通用提示。
    */
-  const handleAdd = () => {
-    if (inputValue.trim().length === 0) return
-    setTodos([...todos, { id: Date.now(), text: inputValue.trim() }])
-    setInputValue('')
-  }
+  const [error, setError] = useState('')
 
   /**
-   * handleDelete：点击某条待办旁边的「删除」按钮时执行。
-   * filter：遍历数组，只保留 id 不等于被删那条的项，返回一个新数组。
+   * handleSearch：点击「查询」或按回车时执行。
+   *
+   * 流程：
+   * 1) 校验输入不为空。
+   * 2) 重置旧状态（清掉上次的 user 和 error），打开 loading。
+   * 3) fetch 请求 GitHub API。
+   * 4) 判断响应状态：404 → 用户不存在；其他非 ok → 通用错误。
+   * 5) 成功则把 JSON 数据存进 user。
+   * 6) 无论成败，最后关闭 loading（放在 finally 里保证执行）。
+   *
+   * 为什么用 async/await？
+   * - fetch 返回的是 Promise（「将来才会有结果」的对象）。
+   * - await 会「等这个 Promise 完成」再往下走，代码读起来像同步的。
+   * - 要用 await，外层函数必须标记 async。
    */
-  const handleDelete = (id) => {
-    setTodos(todos.filter((todo) => todo.id !== id))
+  const handleSearch = async () => {
+    if (username.trim().length === 0) return
+
+    setUser(null)
+    setError('')
+    setLoading(true)
+
+    try {
+      const response = await fetch(
+        `https://api.github.com/users/${username.trim()}`
+      )
+
+      if (response.status === 404) {
+        setError('用户不存在')
+        return
+      }
+
+      if (!response.ok) {
+        setError('请求失败，请稍后重试')
+        return
+      }
+
+      /**
+       * response.json() 也是异步的（要把响应体读完并解析成对象）。
+       * 解析后得到的 data 就是 GitHub 返回的用户信息。
+       */
+      const data = await response.json()
+      setUser(data)
+    } catch {
+      setError('网络错误，请检查网络连接')
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
     <div
       style={{
-        maxWidth: '500px',
+        maxWidth: '480px',
         margin: '40px auto',
         padding: '24px',
         fontFamily: 'Arial, sans-serif',
       }}
     >
-      <h1>待办事项</h1>
+      <h1>GitHub 用户卡片</h1>
 
-      {/* 输入区域：一个输入框 + 一个添加按钮 */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '20px' }}>
+      {/* 输入区域 */}
+      <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
         <input
-          /**
-           * value={inputValue}：让输入框显示的内容始终等于 state 里的值（受控）。
-           * onChange：用户每次输入触发，e.target.value 是输入框当前的新值。
-           */
-          value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          /**
-           * onKeyDown：监听键盘事件。
-           * 用户按回车时也触发添加，体验更好。
-           */
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') handleAdd()
+            if (e.key === 'Enter') handleSearch()
           }}
-          placeholder="输入待办事项..."
+          placeholder="输入 GitHub 用户名..."
           style={{
             flex: 1,
             padding: '8px 12px',
@@ -83,7 +109,8 @@ function App() {
           }}
         />
         <button
-          onClick={handleAdd}
+          onClick={handleSearch}
+          disabled={loading}
           style={{
             padding: '8px 20px',
             fontSize: '16px',
@@ -91,64 +118,73 @@ function App() {
             border: 'none',
             backgroundColor: '#2563eb',
             color: '#fff',
-            cursor: 'pointer',
+            cursor: loading ? 'not-allowed' : 'pointer',
+            opacity: loading ? 0.6 : 1,
           }}
         >
-          添加
+          查询
         </button>
       </div>
 
       {/*
-        条件渲染：
-        - todos.length === 0 为真时，显示「没有待办事项」。
-        - 否则用 map 把每一条 todo 渲染成 <li>。
-
-        三元表达式：条件 ? 为真的 JSX : 为假的 JSX
+        条件渲染：多个状态用「短路求值」依次判断。
+        - loading 为 true → 显示「加载中...」
+        - error 不为空 → 显示红色错误提示
+        - user 不为 null → 显示用户卡片
+        每个条件互斥（handleSearch 里已保证），所以同一时间只会命中一个。
       */}
-      {todos.length === 0 ? (
-        <p style={{ color: '#9ca3af' }}>没有待办事项</p>
-      ) : (
-        <ul style={{ listStyle: 'none', padding: 0 }}>
-          {/*
-            todos.map(...)：遍历数组，每一项返回一段 JSX。
 
-            key={todo.id}：
-            - React 要求列表里每个元素必须有唯一的 key。
-            - 有了 key，React 才能高效地知道哪些项新增 / 删除 / 移动，而不用全部重画。
-            - 这里用添加时的 Date.now() 作为 id，简单够用。
+      {loading && (
+        <p style={{ color: '#6b7280' }}>加载中...</p>
+      )}
+
+      {error && (
+        <p style={{ color: '#ef4444' }}>{error}</p>
+      )}
+
+      {user && (
+        <div
+          style={{
+            border: '1px solid #e5e7eb',
+            borderRadius: '12px',
+            padding: '20px',
+            display: 'flex',
+            gap: '16px',
+            alignItems: 'center',
+          }}
+        >
+          {/*
+            img 标签显示头像。
+            user.avatar_url 是 GitHub 返回的头像链接。
           */}
-          {todos.map((todo) => (
-            <li
-              key={todo.id}
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '10px 12px',
-                marginBottom: '8px',
-                backgroundColor: '#f9fafb',
-                borderRadius: '6px',
-                border: '1px solid #e5e7eb',
-              }}
-            >
-              <span>{todo.text}</span>
-              <button
-                onClick={() => handleDelete(todo.id)}
-                style={{
-                  padding: '4px 12px',
-                  fontSize: '14px',
-                  borderRadius: '4px',
-                  border: 'none',
-                  backgroundColor: '#ef4444',
-                  color: '#fff',
-                  cursor: 'pointer',
-                }}
-              >
-                删除
-              </button>
-            </li>
-          ))}
-        </ul>
+          <img
+            src={user.avatar_url}
+            alt={user.login}
+            style={{
+              width: '80px',
+              height: '80px',
+              borderRadius: '50%',
+            }}
+          />
+          <div>
+            {/*
+              user.name 可能为 null（有些用户没填昵称），这时用 user.login（用户名）兜底。
+              || 是「或」运算：左边为 null/undefined/空字符串时取右边的值。
+            */}
+            <h2 style={{ margin: '0 0 4px', fontSize: '20px' }}>
+              {user.name || user.login}
+            </h2>
+            <p style={{ margin: '0 0 4px', color: '#6b7280' }}>
+              @{user.login}
+            </p>
+            {user.bio && (
+              <p style={{ margin: '0 0 8px', lineHeight: 1.5 }}>{user.bio}</p>
+            )}
+            <p style={{ margin: 0, color: '#2563eb', fontWeight: 600 }}>
+              Followers: {user.followers}
+            </p>
+          </div>
+        </div>
       )}
     </div>
   )
